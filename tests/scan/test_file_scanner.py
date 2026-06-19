@@ -99,6 +99,15 @@ def test_scan_copies_animated_gif(tmp_path: Path):
     assert animated_gif in other_files
 
 
+def test_is_animated_gif_handles_unreadable_file(tmp_path: Path):
+    scanner = FileScanner()
+    broken_gif = tmp_path / "broken.gif"
+    broken_gif.write_bytes(b"not a real gif")
+
+    # Unreadable GIFs are treated as non-animated (and fall through to image handling).
+    assert scanner._is_animated_gif(broken_gif) is False
+
+
 def test_remove_redundant_originals_keeps_animated_gif(tmp_path: Path):
     scanner = FileScanner()
     animated_gif = tmp_path / "img.gif"
