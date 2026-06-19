@@ -180,8 +180,12 @@ def test_image_converter_preserves_timestamps_and_writes_xmp(tmp_path: Path, mon
     xmp_path = dest.with_suffix(".xmp")
     assert xmp_path.exists() is True
     xmp_text = xmp_path.read_text(encoding="utf-8")
-    assert "<exif:DateTimeOriginal>2021-01-28T18:52:37.779+00:00</exif:DateTimeOriginal>" in xmp_text
-    assert "<photoshop:DateCreated>2021-01-28T18:52:37.779+00:00</photoshop:DateCreated>" in xmp_text
+    assert (
+        "<exif:DateTimeOriginal>2021-01-28T18:52:37.779+00:00</exif:DateTimeOriginal>" in xmp_text
+    )
+    assert (
+        "<photoshop:DateCreated>2021-01-28T18:52:37.779+00:00</photoshop:DateCreated>" in xmp_text
+    )
 
     assert int(dest.stat().st_mtime) == int(source.stat().st_mtime)
     assert int(xmp_path.stat().st_mtime) == int(source.stat().st_mtime)
@@ -216,6 +220,34 @@ def test_image_converter_passes_exif_to_avif_save(tmp_path: Path, monkeypatch):
 
     assert converter.convert(source, dest, force=False) is True
     assert captured["exif"] == b"raw-exif-bytes"
+
+
+def test_image_converter_strip_exif_omits_exif_but_keeps_xmp(tmp_path: Path, monkeypatch):
+    converter = ImageConverter(strip_exif=True)
+    source = tmp_path / "source.jpg"
+    dest = tmp_path / "dest.avif"
+    source.write_bytes(b"data")
+
+    captured = {}
+
+    class ExifImage(DummyImage):
+        def save(self, dest_path, _fmt, quality=None, exif=None):
+            captured["exif"] = exif
+            Path(dest_path).write_bytes(b"data")
+
+    exif = {36867: "2021:01:28 18:52:37"}
+    monkeypatch.setattr(
+        "src.converters.image_converter.Image.open",
+        lambda _p: ExifImage(mode="RGB", exif=exif, info={"exif": b"raw-exif-bytes"}),
+    )
+
+    assert converter.convert(source, dest, force=False) is True
+    # EXIF is not embedded when stripping...
+    assert captured["exif"] is None
+    # ...but the date sidecar is still written.
+    xmp_path = dest.with_suffix(".xmp")
+    assert xmp_path.exists() is True
+    assert "2021-01-28T18:52:37" in xmp_path.read_text(encoding="utf-8")
 
 
 def test_image_converter_convert_exception_cleanup(tmp_path: Path, monkeypatch):
@@ -418,6 +450,39 @@ def test_video_converter_convert_success(monkeypatch, tmp_path: Path):
     assert cmd[cmd.index("-c:s") + 1] == "copy"
     assert cmd[cmd.index("-c:d") + 1] == "copy"
     assert cmd[cmd.index("-c:t") + 1] == "copy"
+
+
+def test_video_converter_strip_exif_drops_metadata(monkeypatch, tmp_path: Path):
+    monkeypatch.setattr(VideoConverter, "_check_ffmpeg", lambda _self: True)
+    converter = VideoConverter(strip_exif=True)
+    source = tmp_path / "source.mp4"
+    dest = tmp_path / "dest.mp4"
+    source.write_bytes(b"data-data")
+    captured = {}
+
+    def fake_run(cmd, *_args, **_kwargs):
+        captured["cmd"] = cmd
+        Path(cmd[-1]).write_bytes(b"data")
+        return SimpleNamespace(returncode=0, stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+
+    assert converter.convert(source, dest) is True
+    assert converter.metadata_map == "-1"
+    cmd = captured["cmd"]
+    assert cmd[cmd.index("-map_metadata") + 1] == "-1"
+
+
+def test_video_converter_strip_exif_av1_drops_metadata(monkeypatch, tmp_path: Path):
+    monkeypatch.setattr(VideoConverter, "_check_ffmpeg", lambda _self: True)
+    converter = VideoConverter(codec="av1", strip_exif=True)
+    source = tmp_path / "source.mp4"
+    dest = tmp_path / "dest.mp4"
+    source.write_bytes(b"data-data")
+
+    cmd = converter._build_av1_command(source, dest)
+
+    assert cmd[cmd.index("-map_metadata") + 1] == "-1"
 
 
 def test_video_converter_convert_av1_fallback(monkeypatch, tmp_path: Path):

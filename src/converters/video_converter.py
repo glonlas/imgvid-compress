@@ -14,7 +14,13 @@ from ..utils.size_formatter import SizeFormatter
 class VideoConverter:
     """Handles video compression using FFmpeg with H.265/HEVC or AV1 codec."""
 
-    def __init__(self, crf: int = 28, preset: str = "medium", codec: str = "h265"):
+    def __init__(
+        self,
+        crf: int = 28,
+        preset: str = "medium",
+        codec: str = "h265",
+        strip_exif: bool = False,
+    ):
         """
         Initialize the video converter.
 
@@ -25,10 +31,15 @@ class VideoConverter:
             preset: Encoding speed preset (ultrafast, superfast, veryfast, faster,
                    fast, medium, slow, slower, veryslow). Default: medium
             codec: Video codec to use: 'h265' (HEVC) or 'av1'. Default: h265
+            strip_exif: If True, drop container metadata (e.g. GPS, device, creation
+                time tags) from the output. Filesystem timestamps are still preserved.
         """
         self.crf = crf
         self.preset = preset
         self.codec = codec.lower()
+        self.strip_exif = strip_exif
+        # FFmpeg -map_metadata source index: "0" copies metadata, "-1" drops it.
+        self.metadata_map = "-1" if strip_exif else "0"
         self.logger = LoggerConfig.get_logger(__name__)
 
         # Validate codec choice
@@ -135,7 +146,7 @@ class VideoConverter:
             "-map",
             "0",  # Keep all streams (video/audio/subtitles/data)
             "-map_metadata",
-            "0",  # Preserve container metadata
+            self.metadata_map,  # Preserve ("0") or strip ("-1") container metadata
             "-map_chapters",
             "0",  # Preserve chapter markers
             "-c:v",
@@ -173,7 +184,7 @@ class VideoConverter:
             "-map",
             "0",  # Keep all streams (video/audio/subtitles/data)
             "-map_metadata",
-            "0",  # Preserve container metadata
+            self.metadata_map,  # Preserve ("0") or strip ("-1") container metadata
             "-map_chapters",
             "0",  # Preserve chapter markers
             "-c:v",
