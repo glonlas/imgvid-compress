@@ -1,5 +1,7 @@
 from pathlib import Path
 
+from PIL import Image
+
 from src.scan.file_scanner import FileScanner
 
 
@@ -54,6 +56,71 @@ def test_scan_skip_deleting_originals(tmp_path: Path):
     assert len(image_files) == 1
     assert len(video_files) == 1
     assert len(other_files) == 2
+
+
+def test_scan_converts_static_gif(tmp_path: Path):
+    static_gif = tmp_path / "static.gif"
+    Image.new("RGB", (2, 2), "red").save(static_gif, format="GIF")
+    scanner = FileScanner()
+
+    image_files, _, other_files = scanner.scan(
+        tmp_path,
+        dry_run=False,
+        delete_originals=False,
+    )
+
+    assert static_gif in image_files
+    assert static_gif not in other_files
+
+
+def test_scan_copies_animated_gif(tmp_path: Path):
+    animated_gif = tmp_path / "animated.gif"
+    frames = [
+        Image.new("RGB", (2, 2), "red"),
+        Image.new("RGB", (2, 2), "blue"),
+    ]
+    frames[0].save(
+        animated_gif,
+        format="GIF",
+        save_all=True,
+        append_images=frames[1:],
+        duration=100,
+        loop=0,
+    )
+    scanner = FileScanner()
+
+    image_files, _, other_files = scanner.scan(
+        tmp_path,
+        dry_run=False,
+        delete_originals=False,
+    )
+
+    assert animated_gif not in image_files
+    assert animated_gif in other_files
+
+
+def test_remove_redundant_originals_keeps_animated_gif(tmp_path: Path):
+    scanner = FileScanner()
+    animated_gif = tmp_path / "img.gif"
+    avif = tmp_path / "img.avif"
+    frames = [
+        Image.new("RGB", (2, 2), "red"),
+        Image.new("RGB", (2, 2), "blue"),
+    ]
+    frames[0].save(
+        animated_gif,
+        format="GIF",
+        save_all=True,
+        append_images=frames[1:],
+        duration=100,
+        loop=0,
+    )
+    avif.write_text("avif")
+
+    deleted = scanner._remove_redundant_originals({"img": [animated_gif, avif]}, dry_run=False)
+
+    assert deleted == 0
+    assert animated_gif.exists() is True
 
 
 def test_remove_redundant_originals_dry_run(tmp_path: Path):

@@ -3,6 +3,8 @@
 from pathlib import Path
 from typing import Dict, List, Set, Tuple
 
+from PIL import Image
+
 from ..core.logger_config import LoggerConfig
 from ..utils.path_utils import PathUtils
 
@@ -59,6 +61,9 @@ class FileScanner:
     ) -> None:
         """Categorize file by extension."""
         file_ext = file_path.suffix.lower()
+        if file_ext == ".gif" and self._is_animated_gif(file_path):
+            other_files.append(file_path)
+            return
         if file_ext in self.IMAGE_EXTENSIONS:
             image_files.append(file_path)
             return
@@ -66,6 +71,17 @@ class FileScanner:
             video_files.append(file_path)
             return
         other_files.append(file_path)
+
+    def _is_animated_gif(self, file_path: Path) -> bool:
+        """Return True when a GIF contains multiple frames."""
+        try:
+            with Image.open(file_path) as image:
+                return (
+                    bool(getattr(image, "is_animated", False)) or getattr(image, "n_frames", 1) > 1
+                )
+        except Exception as exc:
+            self.logger.debug(f"Could not inspect GIF animation state {file_path.name}: {str(exc)}")
+            return False
 
     def _log_deleted_summary(self, deleted_count: int, dry_run: bool) -> None:
         """Log summary for deleted or would-be-deleted originals."""
@@ -158,6 +174,8 @@ class FileScanner:
                 continue
 
             for original in files:
+                if original.suffix.lower() == ".gif" and self._is_animated_gif(original):
+                    continue
                 if original.suffix.lower() in self.IMAGE_EXTENSIONS:
                     if dry_run:
                         self.logger.info(
