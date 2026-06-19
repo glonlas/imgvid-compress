@@ -79,9 +79,41 @@ make convert FOLDER=/path/to/media VIDEO_CRF=23
 # Use AV1 (slower, often smaller output)
 make convert FOLDER=/path/to/media VIDEO_CODEC=av1
 
+# Strip embedded EXIF/metadata from outputs (keeps date sidecar + file timestamps)
+make convert FOLDER=/path/to/media STRIP_EXIF=1
+
+# Rename converted media + sidecars to random UUIDs
+make convert FOLDER=/path/to/media HASH_RENAME=1
+
+# Compress + strip EXIF + hash rename, all at once
+make convert FOLDER=/path/to/media STRIP_EXIF=1 HASH_RENAME=1
+
 # Re-run and force reconversion
 make convert FOLDER=/path/to/media FORCE=1
 ```
+
+## Privacy & Anonymization
+
+Two optional, composable post-processing steps (off by default) help anonymize an
+archive before sharing:
+
+- `STRIP_EXIF=1` — removes embedded EXIF from images and global/container metadata
+  (GPS, device, creation tags) from videos. The capture date is still preserved via
+  the `.xmp` sidecar and the file's on-disk timestamps, so photo libraries keep
+  sorting correctly.
+- `HASH_RENAME=1` — renames each converted image/video (and its paired `.xmp`
+  sidecar) to a random UUID, dropping identifying filenames. Non-media files keep
+  their names. This integrates the standalone `photo-hash-rename` tool as the final
+  conversion phase.
+
+Both run on the `_compressed` output tree only; your source files are never touched.
+
+> **Note on `HASH_RENAME` and resume.** Resume support relies on the deterministic
+> output name (`photo.avif`). Because hash rename replaces it with a random UUID, it
+> is **not resume-safe**: re-running on an already hash-renamed output reconverts and
+> re-hashes everything, leaving duplicates. Run `HASH_RENAME=1` against a clean
+> destination (or as a deliberate final pass), not as part of an incremental loop.
+> The tool prints a warning when it detects this situation.
 
 ## Quality and Open-Source Readiness
 

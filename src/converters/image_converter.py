@@ -29,14 +29,18 @@ class ImageConverter:
     _EXIF_OFFSET_DIGITIZED = 36882
     _EXIF_OFFSET_MODIFIED = 36880
 
-    def __init__(self, quality: int = 85):
+    def __init__(self, quality: int = 85, strip_exif: bool = False):
         """
         Initialize the image converter.
 
         Args:
             quality: AVIF quality setting (0-100, default: 85)
+            strip_exif: If True, do not embed EXIF metadata in the AVIF output.
+                The capture date is still preserved via the XMP sidecar and
+                filesystem timestamps.
         """
         self.quality = max(0, min(100, quality))  # Clamp between 0-100
+        self.strip_exif = strip_exif
         self.logger = LoggerConfig.get_logger(__name__)
 
     def convert(self, source_path: Path, dest_path: Path, force: bool = False) -> bool:
@@ -82,7 +86,7 @@ class ImageConverter:
 
                 # Save as AVIF
                 save_kwargs = {"quality": self.quality}
-                if exif_bytes is not None:
+                if not self.strip_exif and exif_bytes is not None:
                     save_kwargs["exif"] = exif_bytes
                 img.save(dest_path, "AVIF", **save_kwargs)
 

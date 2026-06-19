@@ -40,6 +40,8 @@ src/
 │   ├── image_validator.py     # Validates AVIF output exists/valid
 │   ├── video_validator.py     # Checks if video needs re-encoding
 │   └── copy_validator.py      # Checks if copy is needed
+├── rename/
+│   └── hash_renamer.py        # Optional post-phase: rename media + XMP sidecars to UUIDs
 ├── scan/
 │   └── file_scanner.py        # Discovers files, categorizes by type
 ├── analysis/
@@ -64,6 +66,10 @@ src/
 4. Each phase uses a Processor that inherits from `BaseProcessor`
 5. Processors use Validators to determine skip logic for resume support
 6. Processors delegate actual work to Converters
+7. Optional Phase 4 (`--hash-rename`): `HashRenamer` walks the output tree and
+   renames media + their `.xmp` sidecars to random UUIDs in place
+8. `--strip-exif` is handled inside the converters (skip embedded EXIF / drop
+   container metadata), not as a separate phase
 
 ### Key Design Patterns
 

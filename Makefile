@@ -35,6 +35,8 @@ help:
 	@echo "  FORCE=1         - Force reconversion of all files"
 	@echo "  VERBOSE=1       - Enable verbose output"
 	@echo "  KEEP_ORIGINALS=1 - Keep original images even if AVIF exists (Default is to delete originals)"
+	@echo "  STRIP_EXIF=1    - Strip embedded EXIF/metadata from outputs (keeps date sidecar & timestamps)"
+	@echo "  HASH_RENAME=1   - Rename converted media + sidecars to random UUIDs"
 	@echo ""
 	@echo "Examples:"
 	@echo "  make install                                           # First time setup"
@@ -45,6 +47,9 @@ help:
 	@echo "  make convert FOLDER=/path/to/media QUALITY=95          # Set image quality to 95% (Default is 85)"
 	@echo "  make convert FOLDER=/path/to/media VIDEO_CRF=23        # Set video quality to 23 (Default is 28)"
 	@echo "  make convert FOLDER=/path/to/media VIDEO_CODEC=av1     # Use AV1 (better quality, slower encoding)"
+	@echo "  make convert FOLDER=/path/to/media STRIP_EXIF=1        # Compress and remove embedded EXIF metadata"
+	@echo "  make convert FOLDER=/path/to/media HASH_RENAME=1       # Compress and rename outputs to UUIDs"
+	@echo "  make convert FOLDER=/path/to/media STRIP_EXIF=1 HASH_RENAME=1  # Compress + strip EXIF + hash rename"
 	@echo "  make convert FOLDER=/path/to/media FORCE=1 VERBOSE=1"	# Force reconversion of all files and enable verbose output
 	
 	
@@ -140,6 +145,8 @@ endif
 		$(if $(filter images,$(MODE)),--images-only,) \
 		$(if $(filter videos,$(MODE)),--videos-only,) \
 		$(if $(KEEP_ORIGINALS),--keep-originals,) \
+		$(if $(STRIP_EXIF),--strip-exif,) \
+		$(if $(HASH_RENAME),--hash-rename,) \
 		$(if $(FORCE),--force,) \
 		$(if $(VERBOSE),--verbose,)
 
@@ -161,6 +168,8 @@ endif
 		$(if $(filter images,$(MODE)),--images-only,) \
 		$(if $(filter videos,$(MODE)),--videos-only,) \
 		$(if $(KEEP_ORIGINALS),--keep-originals,) \
+		$(if $(STRIP_EXIF),--strip-exif,) \
+		$(if $(HASH_RENAME),--hash-rename,) \
 		$(if $(VERBOSE),--verbose,)
 
 # Clean up

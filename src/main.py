@@ -30,6 +30,9 @@ Examples:
   %(prog)s ~/Pictures/vacation2024 -q 80 --video-crf 28
   %(prog)s /path/to/media --dry-run                            # Preview without converting
   %(prog)s /path/to/media --force                              # Reconvert all files
+  %(prog)s /path/to/media --strip-exif                         # Remove embedded EXIF metadata
+  %(prog)s /path/to/media --hash-rename                        # Rename outputs to random UUIDs
+  %(prog)s /path/to/media --strip-exif --hash-rename           # Compress + strip EXIF + hash rename
   %(prog)s /path/to/media -q 95 --video-preset slow -v         # High quality, slow encoding
         """,
     )
@@ -106,6 +109,18 @@ Examples:
         help="Keep original images even if AVIF versions exist",
     )
 
+    parser.add_argument(
+        "--strip-exif",
+        action="store_true",
+        help="Strip embedded EXIF/metadata from outputs (keeps date sidecar & file timestamps)",
+    )
+
+    parser.add_argument(
+        "--hash-rename",
+        action="store_true",
+        help="Rename converted media and their sidecars to random UUIDs",
+    )
+
     parser.add_argument("--version", action="version", version="%(prog)s 0.1.0")
 
     return parser.parse_args()
@@ -175,6 +190,8 @@ def main():
             images_only=args.images_only,
             videos_only=args.videos_only,
             delete_originals=not args.keep_originals,
+            strip_exif=args.strip_exif,
+            hash_rename=args.hash_rename,
         )
         orchestrator.process(args.folder)
     except KeyboardInterrupt:
