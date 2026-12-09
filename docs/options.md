@@ -19,11 +19,12 @@
 | `FOLDER` | required | Source folder path (supports `~`) |
 | `MODE` | `all` | `all`, `images`, or `videos` |
 | `QUALITY` | `85` | Image quality (`0..100`) |
+| `IMAGE_FORMAT` | `avif` | Image output format: `avif` (smaller) or `jpg` (most compatible). With `jpg`, existing `.avif` files are converted too, originals are never deleted, and when `photo.avif` sits next to its original (e.g. `photo.heic`), the original is used and the AVIF is skipped |
 | `VIDEO_CODEC` | `h265` | `h265` or `av1` |
 | `VIDEO_CRF` | `28` | CRF quality (`h265: 0..51`, `av1: 0..63`) |
 | `VIDEO_PRESET` | `medium` | Preset (`ultrafast` ... `veryslow`) |
 | `FORCE` | off | `1` to reconvert existing outputs |
-| `KEEP_ORIGINALS` | off | `1` to keep originals even when AVIF exists |
+| `KEEP_ORIGINALS` | off | `1` to keep originals even when AVIF exists (AVIF output only) |
 | `STRIP_EXIF` | off | `1` to strip embedded EXIF/metadata (keeps date sidecar + file timestamps) |
 | `HASH_RENAME` | off | `1` to rename converted media + sidecars to random UUIDs |
 | `VERBOSE` | off | `1` for debug-level logs |
@@ -42,6 +43,9 @@ make convert FOLDER=/path/to/media MODE=images
 
 # Only videos
 make convert FOLDER=/path/to/media MODE=videos
+
+# Convert images to JPEG instead of AVIF
+make convert FOLDER=/path/to/media IMAGE_FORMAT=jpg
 
 # AV1 with custom quality and preset
 make convert FOLDER=/path/to/media VIDEO_CODEC=av1 VIDEO_CRF=35 VIDEO_PRESET=slow

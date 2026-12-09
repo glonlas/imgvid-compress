@@ -1,6 +1,6 @@
 # Image & Video Converter
 
-Convert images to AVIF and videos to H.265/AV1 while preserving folder structure and original files date time. The tool can resume interrupted runs and keeps non-media files in the output tree.
+Convert images to AVIF (or JPEG) and videos to H.265/AV1 while preserving folder structure and original files date time. The tool can resume interrupted runs and keeps non-media files in the output tree.
 
 ![Image & Video Converter screenshot](docs/images/imgvid-compress-screenshot.jpg)
 
@@ -72,6 +72,9 @@ make convert FOLDER=/path/to/media MODE=videos
 
 # Better image quality
 make convert FOLDER=/path/to/media QUALITY=95
+
+# Convert images to JPEG instead of AVIF (most compatible)
+make convert FOLDER=/path/to/media IMAGE_FORMAT=jpg
 
 # Better video quality
 make convert FOLDER=/path/to/media VIDEO_CRF=23

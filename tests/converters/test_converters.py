@@ -93,6 +93,63 @@ def test_image_converter_quality_clamps():
     assert converter.quality == 100
 
 
+def test_image_converter_rejects_unknown_format():
+    with pytest.raises(ValueError, match="Unsupported image format"):
+        ImageConverter(output_format="png")
+
+
+def test_image_converter_jpg_format_attributes():
+    converter = ImageConverter(output_format="jpg")
+
+    assert converter.pillow_format == "JPEG"
+    assert converter.extension == ".jpg"
+
+
+def _make_source_with_exif_and_icc(path: Path, mode: str = "RGB") -> bytes:
+    from PIL import Image, ImageCms
+
+    icc = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
+    image = Image.new(mode, (16, 16), (10, 120, 200, 255)[: len(mode)])
+    exif = image.getexif()
+    exif[ImageConverter._EXIF_DATETIME_ORIGINAL] = "2021:01:28 18:52:37"
+    image.save(path, "PNG", exif=exif.tobytes(), icc_profile=icc)
+    return icc
+
+
+@pytest.mark.parametrize("mode", ["RGB", "RGBA"])
+def test_image_converter_jpg_real_conversion_keeps_exif_and_icc(tmp_path: Path, mode):
+    from PIL import Image
+
+    source = tmp_path / "source.png"
+    dest = tmp_path / "out" / "source.jpg"
+    icc = _make_source_with_exif_and_icc(source, mode)
+
+    assert ImageConverter(output_format="jpg").convert(source, dest) is True
+
+    with Image.open(dest) as result:
+        assert result.format == "JPEG"
+        assert result.mode == "RGB"
+        assert result.info.get("icc_profile") == icc
+        assert result.getexif()[ImageConverter._EXIF_DATETIME_ORIGINAL] == "2021:01:28 18:52:37"
+    assert "2021-01-28T18:52:37" in dest.with_suffix(".xmp").read_text()
+
+
+def test_image_converter_jpg_strip_exif(tmp_path: Path):
+    from PIL import Image
+
+    source = tmp_path / "source.png"
+    dest = tmp_path / "source.jpg"
+    _make_source_with_exif_and_icc(source)
+
+    assert ImageConverter(output_format="jpg", strip_exif=True).convert(source, dest) is True
+
+    with Image.open(dest) as result:
+        assert result.format == "JPEG"
+        assert not result.getexif()
+    # Capture date still preserved in the sidecar
+    assert "2021-01-28T18:52:37" in dest.with_suffix(".xmp").read_text()
+
+
 def test_image_converter_convert_invalid_output(tmp_path: Path, monkeypatch):
     converter = ImageConverter()
     source = tmp_path / "source.png"

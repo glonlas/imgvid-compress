@@ -1,4 +1,4 @@
-"""Processor for converting images to AVIF."""
+"""Processor for converting images to AVIF or JPEG."""
 
 from pathlib import Path
 
@@ -10,7 +10,7 @@ from .base_processor import BaseProcessor
 
 
 class ImageProcessor(BaseProcessor):
-    """Processes images by converting them to AVIF."""
+    """Processes images by converting them to the converter's output format."""
 
     def __init__(self, converter: ImageConverter = None, validator: ImageValidator = None):
         self.validator = validator or ImageValidator()
@@ -19,7 +19,7 @@ class ImageProcessor(BaseProcessor):
 
     def get_destination_path(self, source_path: Path, dest_root: Path, source_root: Path) -> Path:
         return PathUtils.get_destination_path(
-            source_path, dest_root, source_root, new_extension=".avif"
+            source_path, dest_root, source_root, new_extension=self.converter.extension
         )
 
     def should_skip(self, source_path: Path, dest_path: Path) -> bool:

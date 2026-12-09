@@ -18,12 +18,13 @@ def parse_arguments():
         Parsed arguments namespace
     """
     parser = argparse.ArgumentParser(
-        description="Convert images to AVIF and videos to H.265/HEVC while preserving folder structure",
+        description="Convert images to AVIF/JPEG and videos to H.265/HEVC while preserving folder structure",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
   %(prog)s /path/to/media
   %(prog)s /path/to/media --quality 95                         # High quality images
+  %(prog)s /path/to/media --image-format jpg                   # Convert images to JPEG instead of AVIF
   %(prog)s /path/to/media --video-crf 23                       # Better video quality
   %(prog)s /path/to/media --video-codec av1                    # Use AV1 (better compression, slower)
   %(prog)s /path/to/media --video-codec av1 --video-crf 35     # AV1 with default quality
@@ -45,7 +46,15 @@ Examples:
         type=int,
         default=85,
         metavar="N",
-        help="AVIF quality (0-100, default: 85)",
+        help="Image quality for AVIF/JPEG output (0-100, default: 85)",
+    )
+
+    parser.add_argument(
+        "--image-format",
+        type=str,
+        default="avif",
+        choices=["avif", "jpg"],
+        help="Image output format: avif (smaller) or jpg (most compatible). Default: avif",
     )
 
     parser.add_argument(
@@ -106,7 +115,8 @@ Examples:
     parser.add_argument(
         "--keep-originals",
         action="store_true",
-        help="Keep original images even if AVIF versions exist",
+        help="Keep original images even if AVIF versions exist (AVIF output only; "
+        "JPEG output never deletes originals)",
     )
 
     parser.add_argument(
@@ -182,6 +192,7 @@ def main():
 
         orchestrator = ConverterOrchestrator(
             quality=quality,
+            image_format=args.image_format,
             video_crf=video_crf,
             video_preset=args.video_preset,
             video_codec=args.video_codec,
