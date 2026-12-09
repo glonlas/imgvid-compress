@@ -29,12 +29,13 @@ help:
 	@echo "  FOLDER=path     - Path to folder (required)"
 	@echo "  MODE=X          - What to convert: all (default), images, or videos"
 	@echo "  QUALITY=N       - Image quality 0-100 (default: 85)"
+	@echo "  IMAGE_FORMAT=X  - Image output format: avif (smaller) or jpg (most compatible) (default: avif)"
 	@echo "  VIDEO_CRF=N     - Video CRF 0-51 (h265) or 0-63 (av1), lower=better (default: 28)"
 	@echo "  VIDEO_PRESET=X  - Video preset: medium, slow, fast, etc. (default: medium)"
 	@echo "  VIDEO_CODEC=X   - Video codec: h265 (fast) or av1 (better, slower) (default: h265)"
 	@echo "  FORCE=1         - Force reconversion of all files"
 	@echo "  VERBOSE=1       - Enable verbose output"
-	@echo "  KEEP_ORIGINALS=1 - Keep original images even if AVIF exists (Default is to delete originals)"
+	@echo "  KEEP_ORIGINALS=1 - Keep original images even if AVIF exists (Default is to delete originals; AVIF output only)"
 	@echo "  STRIP_EXIF=1    - Strip embedded EXIF/metadata from outputs (keeps date sidecar & timestamps)"
 	@echo "  HASH_RENAME=1   - Rename converted media + sidecars to random UUIDs"
 	@echo ""
@@ -45,6 +46,7 @@ help:
 	@echo "  make convert FOLDER=/path/to/media MODE=images         # Only convert images"
 	@echo "  make convert FOLDER=/path/to/media MODE=videos         # Only compress videos"
 	@echo "  make convert FOLDER=/path/to/media QUALITY=95          # Set image quality to 95% (Default is 85)"
+	@echo "  make convert FOLDER=/path/to/media IMAGE_FORMAT=jpg    # Convert images to JPEG instead of AVIF"
 	@echo "  make convert FOLDER=/path/to/media VIDEO_CRF=23        # Set video quality to 23 (Default is 28)"
 	@echo "  make convert FOLDER=/path/to/media VIDEO_CODEC=av1     # Use AV1 (better quality, slower encoding)"
 	@echo "  make convert FOLDER=/path/to/media STRIP_EXIF=1        # Compress and remove embedded EXIF metadata"
@@ -139,6 +141,7 @@ endif
 	@EXPANDED_FOLDER=$$(eval echo "$(FOLDER)"); \
 	uv run python -m src.main "$$EXPANDED_FOLDER" \
 		$(if $(QUALITY),--quality $(QUALITY),) \
+		$(if $(IMAGE_FORMAT),--image-format $(IMAGE_FORMAT),) \
 		$(if $(VIDEO_CRF),--video-crf $(VIDEO_CRF),) \
 		$(if $(VIDEO_PRESET),--video-preset $(VIDEO_PRESET),) \
 		$(if $(VIDEO_CODEC),--video-codec $(VIDEO_CODEC),) \
@@ -162,6 +165,7 @@ endif
 	uv run python -m src.main "$$EXPANDED_FOLDER" \
 		--dry-run \
 		$(if $(QUALITY),--quality $(QUALITY),) \
+		$(if $(IMAGE_FORMAT),--image-format $(IMAGE_FORMAT),) \
 		$(if $(VIDEO_CRF),--video-crf $(VIDEO_CRF),) \
 		$(if $(VIDEO_PRESET),--video-preset $(VIDEO_PRESET),) \
 		$(if $(VIDEO_CODEC),--video-codec $(VIDEO_CODEC),) \
@@ -197,7 +201,7 @@ smoke-test:
 # Unit tests with coverage
 unit-test:
 	@echo "🧪 Running unit tests with coverage..."
-	@uv run --group dev pytest --cov=src --cov-report=term-missing --cov-fail-under=100
+	@uv run --group dev python -m pytest --cov=src --cov-report=term-missing --cov-fail-under=100
 
 # Full developer test suite
 test: lint unit-test smoke-test
@@ -222,8 +226,8 @@ format:
 # Complexity analysis and quality gate
 complexity:
 	@echo "📊 Evaluating code complexity..."
-	@uv run --group dev radon cc src -s -a
-	@uv run --group dev xenon --max-absolute C --max-modules B --max-average A src
+	@uv run --group dev python -m radon cc src -s -a
+	@uv run --group dev python -m xenon --max-absolute C --max-modules B --max-average A src
 
 # Full local quality gate
 quality: complexity test

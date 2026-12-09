@@ -48,6 +48,7 @@ The `Makefile` is the primary interface for install, run, and quality workflows.
 
 - Required folder path.
 - Image quality (`--quality`).
+- Image output format (`--image-format`: `avif` or `jpg`).
 - Video quality (`--video-crf`).
 - Video codec (`--video-codec`: `h265` or `av1`).
 - Video preset (`--video-preset`).

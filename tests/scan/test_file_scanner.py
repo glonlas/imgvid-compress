@@ -99,13 +99,66 @@ def test_scan_copies_animated_gif(tmp_path: Path):
     assert animated_gif in other_files
 
 
-def test_is_animated_gif_handles_unreadable_file(tmp_path: Path):
+def test_scan_avif_mode_copies_existing_avif(tmp_path: Path):
+    _create_sample_files(tmp_path)
+
+    image_files, _, other_files = FileScanner().scan(tmp_path, delete_originals=False)
+
+    assert tmp_path / "photo.avif" in other_files
+    assert tmp_path / "photo.avif" not in image_files
+
+
+def test_scan_jpg_mode_converts_avif_sources(tmp_path: Path):
+    import src.converters.image_converter  # noqa: F401  (registers AVIF/HEIF openers)
+
+    static_avif = tmp_path / "still.avif"
+    animated_avif = tmp_path / "anim.avif"
+    Image.new("RGB", (4, 4), "red").save(static_avif, "AVIF")
+    frames = [Image.new("RGB", (4, 4), "red"), Image.new("RGB", (4, 4), "blue")]
+    frames[0].save(animated_avif, "AVIF", save_all=True, append_images=frames[1:], duration=100)
+    (tmp_path / "doc.txt").write_text("doc")
+
+    image_files, _, other_files = FileScanner(image_format="jpg").scan(
+        tmp_path, delete_originals=False
+    )
+
+    assert image_files == [static_avif]
+    # Animated AVIF would lose frames as JPEG, so it is copied unchanged.
+    assert animated_avif in other_files
+
+
+def test_scan_jpg_mode_never_deletes_originals_and_prefers_them(tmp_path: Path):
+    _create_sample_files(tmp_path)  # photo.jpg + photo.avif side by side
+    (tmp_path / "lonely.avif").write_text("avif")
+    scanner = FileScanner(image_format="jpg")
+
+    image_files, _, other_files = scanner.scan(tmp_path, dry_run=False, delete_originals=True)
+
+    assert (tmp_path / "photo.jpg").exists() is True
+    assert (tmp_path / "photo.avif").exists() is True
+    assert image_files == [tmp_path / "lonely.avif", tmp_path / "photo.jpg"]
+    assert tmp_path / "photo.avif" not in other_files
+
+
+def test_scan_jpg_mode_animated_original_supersedes_avif(tmp_path: Path):
+    animated_gif = tmp_path / "img.gif"
+    frames = [Image.new("RGB", (2, 2), "red"), Image.new("RGB", (2, 2), "blue")]
+    frames[0].save(animated_gif, "GIF", save_all=True, append_images=frames[1:], duration=100)
+    (tmp_path / "img.avif").write_text("avif")
+
+    image_files, _, other_files = FileScanner(image_format="jpg").scan(tmp_path)
+
+    assert image_files == []
+    assert other_files == [animated_gif]
+
+
+def test_is_animated_handles_unreadable_file(tmp_path: Path):
     scanner = FileScanner()
     broken_gif = tmp_path / "broken.gif"
     broken_gif.write_bytes(b"not a real gif")
 
     # Unreadable GIFs are treated as non-animated (and fall through to image handling).
-    assert scanner._is_animated_gif(broken_gif) is False
+    assert scanner._is_animated(broken_gif) is False
 
 
 def test_remove_redundant_originals_keeps_animated_gif(tmp_path: Path):

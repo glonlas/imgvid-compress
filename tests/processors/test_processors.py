@@ -143,11 +143,26 @@ def test_image_processor_paths_and_skip(tmp_path: Path, monkeypatch):
     monkeypatch.setattr(PathUtils, "get_destination_path", lambda *_args, **_kwargs: sentinel)
 
     validator = SimpleNamespace(is_valid_image=lambda _p: True, should_skip=lambda _s, _d: True)
-    converter = SimpleNamespace(convert=lambda _s, _d, force=False: True)
+    converter = SimpleNamespace(convert=lambda _s, _d, force=False: True, extension=".avif")
     processor = ImageProcessor(converter=converter, validator=validator)
 
     assert processor.get_destination_path(source, dest_root, source_root) == sentinel
     assert processor.should_skip(source, sentinel) is True
+
+
+@pytest.mark.parametrize("image_format, extension", [("avif", ".avif"), ("jpg", ".jpg")])
+def test_image_processor_destination_uses_converter_extension(
+    tmp_path: Path, image_format, extension
+):
+    from src.converters.image_converter import ImageConverter
+
+    source_root = tmp_path / "src"
+    source = source_root / "album" / "photo.png"
+    processor = ImageProcessor(converter=ImageConverter(output_format=image_format))
+
+    dest = processor.get_destination_path(source, tmp_path / "out", source_root)
+
+    assert dest == tmp_path / "out" / "album" / f"photo{extension}"
 
 
 def test_video_processor_target_codec_cache(tmp_path: Path):

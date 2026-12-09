@@ -419,3 +419,21 @@ def test_orchestrator_process_normal_flow(tmp_path: Path, monkeypatch):
     assert orchestrator.copy_processor.calls
     assert orchestrator.image_processor.calls
     assert orchestrator.video_processor.calls
+
+
+def test_orchestrator_image_format_jpg(tmp_path: Path, monkeypatch):
+    orchestrator = _make_orchestrator(monkeypatch, image_format="jpg")
+    printed = []
+    orchestrator.console = SimpleNamespace(print=lambda *args, **_kwargs: printed.append(args))
+
+    orchestrator.display_header(tmp_path / "source", tmp_path / "dest")
+
+    assert orchestrator.image_processor.converter.output_format == "jpg"
+    assert orchestrator.image_processor.converter.extension == ".jpg"
+    assert ".avif" in orchestrator.scanner.convertible_image_extensions
+    assert any("Image: JPG" in str(getattr(a, "renderable", a)) for args in printed for a in args)
+    assert any(
+        "Cleanup: Keep originals" in str(getattr(a, "renderable", a))
+        for args in printed
+        for a in args
+    )
