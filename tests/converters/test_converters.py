@@ -94,6 +94,63 @@ def test_image_converter_quality_clamps():
     assert converter.quality == 100
 
 
+def test_image_converter_rejects_unknown_format():
+    with pytest.raises(ValueError, match="Unsupported image format"):
+        ImageConverter(output_format="png")
+
+
+def test_image_converter_jpg_format_attributes():
+    converter = ImageConverter(output_format="jpg")
+
+    assert converter.pillow_format == "JPEG"
+    assert converter.extension == ".jpg"
+
+
+def _make_source_with_exif_and_icc(path: Path, mode: str = "RGB") -> bytes:
+    from PIL import Image, ImageCms
+
+    icc = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
+    image = Image.new(mode, (16, 16), (10, 120, 200, 255)[: len(mode)])
+    exif = image.getexif()
+    exif[ImageConverter._EXIF_DATETIME_ORIGINAL] = "2021:01:28 18:52:37"
+    image.save(path, "PNG", exif=exif.tobytes(), icc_profile=icc)
+    return icc
+
+
+@pytest.mark.parametrize("mode", ["RGB", "RGBA"])
+def test_image_converter_jpg_real_conversion_keeps_exif_and_icc(tmp_path: Path, mode):
+    from PIL import Image
+
+    source = tmp_path / "source.png"
+    dest = tmp_path / "out" / "source.jpg"
+    icc = _make_source_with_exif_and_icc(source, mode)
+
+    assert ImageConverter(output_format="jpg").convert(source, dest) is True
+
+    with Image.open(dest) as result:
+        assert result.format == "JPEG"
+        assert result.mode == "RGB"
+        assert result.info.get("icc_profile") == icc
+        assert result.getexif()[ImageConverter._EXIF_DATETIME_ORIGINAL] == "2021:01:28 18:52:37"
+    assert "2021-01-28T18:52:37" in dest.with_suffix(".xmp").read_text()
+
+
+def test_image_converter_jpg_strip_exif(tmp_path: Path):
+    from PIL import Image
+
+    source = tmp_path / "source.png"
+    dest = tmp_path / "source.jpg"
+    _make_source_with_exif_and_icc(source)
+
+    assert ImageConverter(output_format="jpg", strip_exif=True).convert(source, dest) is True
+
+    with Image.open(dest) as result:
+        assert result.format == "JPEG"
+        assert not result.getexif()
+    # Capture date still preserved in the sidecar
+    assert "2021-01-28T18:52:37" in dest.with_suffix(".xmp").read_text()
+
+
 def test_image_converter_convert_invalid_output(tmp_path: Path, monkeypatch):
     converter = ImageConverter()
     source = tmp_path / "source.png"
@@ -221,6 +278,34 @@ def test_image_converter_passes_exif_to_avif_save(tmp_path: Path, monkeypatch):
 
     assert converter.convert(source, dest, force=False) is True
     assert captured["exif"] == b"raw-exif-bytes"
+
+
+def test_image_converter_strip_exif_omits_exif_but_keeps_xmp(tmp_path: Path, monkeypatch):
+    converter = ImageConverter(strip_exif=True)
+    source = tmp_path / "source.jpg"
+    dest = tmp_path / "dest.avif"
+    source.write_bytes(b"data")
+
+    captured = {}
+
+    class ExifImage(DummyImage):
+        def save(self, dest_path, _fmt, quality=None, exif=None):
+            captured["exif"] = exif
+            Path(dest_path).write_bytes(b"data")
+
+    exif = {36867: "2021:01:28 18:52:37"}
+    monkeypatch.setattr(
+        "src.converters.image_converter.Image.open",
+        lambda _p: ExifImage(mode="RGB", exif=exif, info={"exif": b"raw-exif-bytes"}),
+    )
+
+    assert converter.convert(source, dest, force=False) is True
+    # EXIF is not embedded when stripping...
+    assert captured["exif"] is None
+    # ...but the date sidecar is still written.
+    xmp_path = dest.with_suffix(".xmp")
+    assert xmp_path.exists() is True
+    assert "2021-01-28T18:52:37" in xmp_path.read_text(encoding="utf-8")
 
 
 def test_image_converter_convert_exception_cleanup(tmp_path: Path, monkeypatch):
@@ -423,6 +508,39 @@ def test_video_converter_convert_success(monkeypatch, tmp_path: Path):
     assert cmd[cmd.index("-c:s") + 1] == "copy"
     assert cmd[cmd.index("-c:d") + 1] == "copy"
     assert cmd[cmd.index("-c:t") + 1] == "copy"
+
+
+def test_video_converter_strip_exif_drops_metadata(monkeypatch, tmp_path: Path):
+    monkeypatch.setattr(VideoConverter, "_check_ffmpeg", lambda _self: True)
+    converter = VideoConverter(strip_exif=True)
+    source = tmp_path / "source.mp4"
+    dest = tmp_path / "dest.mp4"
+    source.write_bytes(b"data-data")
+    captured = {}
+
+    def fake_run(cmd, *_args, **_kwargs):
+        captured["cmd"] = cmd
+        Path(cmd[-1]).write_bytes(b"data")
+        return SimpleNamespace(returncode=0, stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+
+    assert converter.convert(source, dest) is True
+    assert converter.metadata_map == "-1"
+    cmd = captured["cmd"]
+    assert cmd[cmd.index("-map_metadata") + 1] == "-1"
+
+
+def test_video_converter_strip_exif_av1_drops_metadata(monkeypatch, tmp_path: Path):
+    monkeypatch.setattr(VideoConverter, "_check_ffmpeg", lambda _self: True)
+    converter = VideoConverter(codec="av1", strip_exif=True)
+    source = tmp_path / "source.mp4"
+    dest = tmp_path / "dest.mp4"
+    source.write_bytes(b"data-data")
+
+    cmd = converter._build_av1_command(source, dest)
+
+    assert cmd[cmd.index("-map_metadata") + 1] == "-1"
 
 
 def test_video_converter_convert_av1_fallback(monkeypatch, tmp_path: Path):

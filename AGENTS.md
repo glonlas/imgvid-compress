@@ -4,7 +4,7 @@ This file provides guidance to AI coding agents working with this repository.
 
 ## Project Overview
 
-Image & Video Converter CLI that converts images to AVIF and videos to H.265/HEVC or AV1 format, preserving folder structure. Supports automatic resume if interrupted.
+Image & Video Converter CLI that converts images to AVIF (or JPEG) and videos to H.265/HEVC or AV1 format, preserving folder structure. Supports automatic resume if interrupted.
 
 ## Commands
 
@@ -29,10 +29,10 @@ src/
 ├── processors/                # Template pattern for file processing
 │   ├── base_processor.py      # Abstract base with process_files() loop
 │   ├── copy_processor.py      # Handles non-convertible files
-│   ├── image_processor.py     # Image → AVIF conversion
+│   ├── image_processor.py     # Image → AVIF/JPEG conversion
 │   └── video_processor.py     # Video → H.265/AV1 compression
 ├── converters/                # Actual conversion logic
-│   ├── image_converter.py     # Pillow-based AVIF conversion
+│   ├── image_converter.py     # Pillow-based AVIF/JPEG conversion
 │   ├── video_converter.py     # FFmpeg-based video compression
 │   └── file_copier.py         # File copy with verification
 ├── validators/                # Skip logic for resume support
@@ -40,6 +40,8 @@ src/
 │   ├── image_validator.py     # Validates AVIF output exists/valid
 │   ├── video_validator.py     # Checks if video needs re-encoding
 │   └── copy_validator.py      # Checks if copy is needed
+├── rename/
+│   └── hash_renamer.py        # Optional post-phase: rename media + XMP sidecars to UUIDs
 ├── scan/
 │   └── file_scanner.py        # Discovers files, categorizes by type
 ├── analysis/
@@ -64,6 +66,10 @@ src/
 4. Each phase uses a Processor that inherits from `BaseProcessor`
 5. Processors use Validators to determine skip logic for resume support
 6. Processors delegate actual work to Converters
+7. Optional Phase 4 (`--hash-rename`): `HashRenamer` walks the output tree and
+   renames media + their `.xmp` sidecars to random UUIDs in place
+8. `--strip-exif` is handled inside the converters (skip embedded EXIF / drop
+   container metadata), not as a separate phase
 
 ### Key Design Patterns
 

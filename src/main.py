@@ -18,18 +18,22 @@ def parse_arguments():
         Parsed arguments namespace
     """
     parser = argparse.ArgumentParser(
-        description="Convert images to AVIF and videos to H.265/HEVC while preserving folder structure",
+        description="Convert images to AVIF/JPEG and videos to H.265/HEVC while preserving folder structure",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
   %(prog)s /path/to/media
   %(prog)s /path/to/media --quality 95                         # High quality images
+  %(prog)s /path/to/media --image-format jpg                   # Convert images to JPEG instead of AVIF
   %(prog)s /path/to/media --video-crf 23                       # Better video quality
   %(prog)s /path/to/media --video-codec av1                    # Use AV1 (better compression, slower)
   %(prog)s /path/to/media --video-codec av1 --video-crf 35     # AV1 with default quality
   %(prog)s ~/Pictures/vacation2024 -q 80 --video-crf 28
   %(prog)s /path/to/media --dry-run                            # Preview without converting
   %(prog)s /path/to/media --force                              # Reconvert all files
+  %(prog)s /path/to/media --strip-exif                         # Remove embedded EXIF metadata
+  %(prog)s /path/to/media --hash-rename                        # Rename outputs to random UUIDs
+  %(prog)s /path/to/media --strip-exif --hash-rename           # Compress + strip EXIF + hash rename
   %(prog)s /path/to/media -q 95 --video-preset slow -v         # High quality, slow encoding
         """,
     )
@@ -42,7 +46,15 @@ Examples:
         type=int,
         default=85,
         metavar="N",
-        help="AVIF quality (0-100, default: 85)",
+        help="Image quality for AVIF/JPEG output (0-100, default: 85)",
+    )
+
+    parser.add_argument(
+        "--image-format",
+        type=str,
+        default="avif",
+        choices=["avif", "jpg"],
+        help="Image output format: avif (smaller) or jpg (most compatible). Default: avif",
     )
 
     parser.add_argument(
@@ -103,7 +115,20 @@ Examples:
     parser.add_argument(
         "--keep-originals",
         action="store_true",
-        help="Keep original images even if AVIF versions exist",
+        help="Keep original images even if AVIF versions exist (AVIF output only; "
+        "JPEG output never deletes originals)",
+    )
+
+    parser.add_argument(
+        "--strip-exif",
+        action="store_true",
+        help="Strip embedded EXIF/metadata from outputs (keeps date sidecar & file timestamps)",
+    )
+
+    parser.add_argument(
+        "--hash-rename",
+        action="store_true",
+        help="Rename converted media and their sidecars to random UUIDs",
     )
 
     parser.add_argument("--version", action="version", version="%(prog)s 0.1.0")
@@ -167,6 +192,7 @@ def main():
 
         orchestrator = ConverterOrchestrator(
             quality=quality,
+            image_format=args.image_format,
             video_crf=video_crf,
             video_preset=args.video_preset,
             video_codec=args.video_codec,
@@ -175,6 +201,8 @@ def main():
             images_only=args.images_only,
             videos_only=args.videos_only,
             delete_originals=not args.keep_originals,
+            strip_exif=args.strip_exif,
+            hash_rename=args.hash_rename,
         )
         orchestrator.process(args.folder)
     except KeyboardInterrupt:

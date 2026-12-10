@@ -204,6 +204,82 @@ def test_orchestrator_log_phase_adds_spacer_and_logs(monkeypatch):
     assert logged["message"] == message
 
 
+def test_orchestrator_display_header_strip_and_rename(tmp_path: Path, monkeypatch):
+    orchestrator = _make_orchestrator(monkeypatch, strip_exif=True, hash_rename=True)
+    orchestrator.console = SimpleNamespace(print=lambda *_args, **_kwargs: None)
+
+    orchestrator.display_header(tmp_path / "source", tmp_path / "dest")
+
+    assert orchestrator.strip_exif is True
+    assert orchestrator.hash_rename is True
+
+
+def test_warn_hash_rename_not_resumable_fires(tmp_path: Path, monkeypatch):
+    orchestrator = _make_orchestrator(monkeypatch, hash_rename=True)
+    dest = tmp_path / "dest"
+    dest.mkdir()
+    warnings = []
+    orchestrator.logger = SimpleNamespace(warning=lambda msg: warnings.append(msg))
+
+    orchestrator._warn_hash_rename_not_resumable(dest)
+
+    assert len(warnings) == 1
+    assert "not resume-safe" in warnings[0]
+
+
+def test_warn_hash_rename_not_resumable_silent_when_safe(tmp_path: Path, monkeypatch):
+    orchestrator = _make_orchestrator(monkeypatch, hash_rename=True)
+    warnings = []
+    orchestrator.logger = SimpleNamespace(warning=lambda msg: warnings.append(msg))
+
+    # No warning when destination does not yet exist.
+    orchestrator._warn_hash_rename_not_resumable(tmp_path / "missing")
+    # No warning when hash rename is disabled.
+    orchestrator.hash_rename = False
+    (tmp_path / "dest").mkdir()
+    orchestrator._warn_hash_rename_not_resumable(tmp_path / "dest")
+
+    assert warnings == []
+
+
+def test_run_hash_rename_disabled_does_nothing(tmp_path: Path, monkeypatch):
+    orchestrator = _make_orchestrator(monkeypatch, hash_rename=False)
+    calls = {"count": 0}
+    orchestrator.hash_renamer = SimpleNamespace(
+        rename=lambda *_a, **_k: calls.__setitem__("count", calls["count"] + 1)
+    )
+
+    orchestrator._run_hash_rename(tmp_path)
+
+    assert calls["count"] == 0
+
+
+def test_run_hash_rename_dry_run_skips_rename(tmp_path: Path, monkeypatch):
+    orchestrator = _make_orchestrator(monkeypatch, hash_rename=True, dry_run=True)
+    orchestrator.console = SimpleNamespace(print=lambda *_args, **_kwargs: None)
+    calls = {"count": 0}
+    orchestrator.hash_renamer = SimpleNamespace(
+        rename=lambda *_a, **_k: calls.__setitem__("count", calls["count"] + 1)
+    )
+
+    orchestrator._run_hash_rename(tmp_path)
+
+    assert calls["count"] == 0
+
+
+def test_run_hash_rename_executes(tmp_path: Path, monkeypatch):
+    orchestrator = _make_orchestrator(monkeypatch, hash_rename=True)
+    orchestrator.console = SimpleNamespace(print=lambda *_args, **_kwargs: None)
+    captured = {}
+    orchestrator.hash_renamer = SimpleNamespace(
+        rename=lambda root, dry_run=False: captured.update({"root": root, "dry_run": dry_run})
+    )
+
+    orchestrator._run_hash_rename(tmp_path)
+
+    assert captured == {"root": tmp_path, "dry_run": False}
+
+
 def test_orchestrator_process_invalid_source_exits(tmp_path: Path, monkeypatch):
     orchestrator = _make_orchestrator(monkeypatch)
     monkeypatch.setattr(orchestrator, "validate_source", lambda _path: False)
@@ -343,3 +419,21 @@ def test_orchestrator_process_normal_flow(tmp_path: Path, monkeypatch):
     assert orchestrator.copy_processor.calls
     assert orchestrator.image_processor.calls
     assert orchestrator.video_processor.calls
+
+
+def test_orchestrator_image_format_jpg(tmp_path: Path, monkeypatch):
+    orchestrator = _make_orchestrator(monkeypatch, image_format="jpg")
+    printed = []
+    orchestrator.console = SimpleNamespace(print=lambda *args, **_kwargs: printed.append(args))
+
+    orchestrator.display_header(tmp_path / "source", tmp_path / "dest")
+
+    assert orchestrator.image_processor.converter.output_format == "jpg"
+    assert orchestrator.image_processor.converter.extension == ".jpg"
+    assert ".avif" in orchestrator.scanner.convertible_image_extensions
+    assert any("Image: JPG" in str(getattr(a, "renderable", a)) for args in printed for a in args)
+    assert any(
+        "Cleanup: Keep originals" in str(getattr(a, "renderable", a))
+        for args in printed
+        for a in args
+    )

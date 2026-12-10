@@ -16,6 +16,7 @@ from ..core.progress_tracker import ProgressTracker
 from ..processors.copy_processor import CopyProcessor
 from ..processors.image_processor import ImageProcessor
 from ..processors.video_processor import VideoProcessor
+from ..rename.hash_renamer import HashRenamer
 from ..scan.file_scanner import FileScanner
 from ..utils.path_utils import PathUtils
 from ..utils.size_formatter import SizeFormatter
@@ -27,6 +28,7 @@ class ConverterOrchestrator:
     def __init__(
         self,
         quality: int = 85,
+        image_format: str = "avif",
         video_crf: int = 28,
         video_preset: str = "medium",
         video_codec: str = "h265",
@@ -35,12 +37,15 @@ class ConverterOrchestrator:
         images_only: bool = False,
         videos_only: bool = False,
         delete_originals: bool = True,
+        strip_exif: bool = False,
+        hash_rename: bool = False,
     ):
         """
         Initialize the converter orchestrator.
 
         Args:
-            quality: AVIF quality setting (0-100, default: 85)
+            quality: Image quality setting (0-100, default: 85)
+            image_format: Image output format: 'avif' or 'jpg' (default: avif)
             video_crf: Video CRF quality (0-51 for h265, 0-63 for av1, default: 28)
             video_preset: Video encoding preset (default: medium)
             video_codec: Video codec: 'h265' (HEVC) or 'av1' (default: h265)
@@ -49,8 +54,11 @@ class ConverterOrchestrator:
             images_only: Only convert images, skip videos
             videos_only: Only compress videos, skip images
             delete_originals: Delete original images if AVIF exists in same folder
+            strip_exif: Strip embedded EXIF/metadata from converted outputs
+            hash_rename: Rename converted media + sidecars to random UUIDs
         """
         self.quality = quality
+        self.image_format = image_format
         self.video_crf = video_crf
         self.video_preset = video_preset
         self.video_codec = video_codec
@@ -59,22 +67,30 @@ class ConverterOrchestrator:
         self.images_only = images_only
         self.videos_only = videos_only
         self.delete_originals = delete_originals
+        self.strip_exif = strip_exif
+        self.hash_rename = hash_rename
         # Use the same Rich console instance as logging to avoid inline output collisions.
         self.console = LoggerConfig.console
         self.logger = LoggerConfig.get_logger(__name__)
 
-        self.scanner = FileScanner()
+        self.scanner = FileScanner(image_format=image_format)
         self.analyzer = FolderAnalyzer()
+        self.hash_renamer = HashRenamer()
 
         self.copier = FileCopier()
         self.copy_processor = CopyProcessor(copier=self.copier)
-        self.image_processor = ImageProcessor(converter=ImageConverter(quality=quality))
+        self.image_processor = ImageProcessor(
+            converter=ImageConverter(
+                quality=quality, strip_exif=strip_exif, output_format=image_format
+            )
+        )
 
         try:
             self.video_converter = VideoConverter(
                 crf=video_crf,
                 preset=video_preset,
                 codec=video_codec,
+                strip_exif=strip_exif,
             )
             self.video_processor = VideoProcessor(
                 converter=self.video_converter,
@@ -159,7 +175,11 @@ class ConverterOrchestrator:
         else:
             processing_mode = ""
 
-        cleanup_text = "" if self.delete_originals else "\nCleanup: Keep originals"
+        # Originals are only ever deleted in favor of an existing AVIF when AVIF is the output.
+        keeps_originals = not self.delete_originals or self.image_format != "avif"
+        cleanup_text = "\nCleanup: Keep originals" if keeps_originals else ""
+        metadata_text = "\nMetadata: Strip EXIF" if self.strip_exif else ""
+        rename_text = "\nNaming: Hash rename (UUID)" if self.hash_rename else ""
 
         video_status = ""
         if not self.images_only:
@@ -175,7 +195,8 @@ class ConverterOrchestrator:
         self.console.print(
             Panel.fit(
                 f"[bold cyan]{mode_text}Image & Video Converter[/bold cyan]\n"
-                f"Image Quality: {self.quality}{force_text}{processing_mode}{cleanup_text}{video_status}",
+                f"Image: {self.image_format.upper()}, Quality {self.quality}{force_text}{processing_mode}"
+                f"{cleanup_text}{metadata_text}{rename_text}{video_status}",
                 border_style="yellow" if self.dry_run else "cyan",
             )
         )
@@ -295,6 +316,35 @@ class ConverterOrchestrator:
         self.console.print()
         self.logger.info(message)
 
+    def _warn_hash_rename_not_resumable(self, dest_path: Path) -> None:
+        """Warn that hash rename is not resume-safe when reusing a populated output.
+
+        Resume logic keys off the deterministic output name (e.g. ``photo.avif``).
+        Hash rename replaces it with a random UUID, so a subsequent run cannot match
+        the source to its existing output and will reconvert + re-hash it, leaving a
+        duplicate. Running against a clean destination keeps results repeatable.
+        """
+        if self.hash_rename and not self.dry_run and dest_path.exists():
+            self.logger.warning(
+                "[yellow]Hash rename is not resume-safe:[/yellow] re-running on an "
+                "already hash-renamed output will create duplicate files. "
+                "Use a clean destination for repeatable runs."
+            )
+
+    def _run_hash_rename(self, dest_path: Path) -> None:
+        """Rename converted media + sidecars to random UUIDs (post-processing phase)."""
+        if not self.hash_rename:
+            return
+
+        self._log_phase("[cyan]Phase 4/4: Hash renaming media to UUIDs...[/cyan]")
+        if self.dry_run:
+            self.logger.info(
+                "[yellow]DRY RUN: media files and sidecars would be renamed to UUIDs[/yellow]"
+            )
+            return
+
+        self.hash_renamer.rename(dest_path, dry_run=False)
+
     def process(self, source_folder: str):
         """
         Main processing method to convert images in a folder.
@@ -311,6 +361,8 @@ class ConverterOrchestrator:
 
         if not self.handle_existing_destination(dest_path):
             sys.exit(0)
+
+        self._warn_hash_rename_not_resumable(dest_path)
 
         self.display_header(source_path, dest_path)
 
@@ -359,7 +411,9 @@ class ConverterOrchestrator:
                         ),
                     )
                 else:
-                    self._log_phase("[cyan]Phase 2/3: Converting images to AVIF...[/cyan]")
+                    self._log_phase(
+                        f"[cyan]Phase 2/3: Converting images to {self.image_format.upper()}...[/cyan]"
+                    )
                     stats = self._merge_stats(
                         stats,
                         self.image_processor.process_files(
@@ -394,6 +448,8 @@ class ConverterOrchestrator:
                             video_files, dest_path, source_path, tracker, self.dry_run, self.force
                         ),
                     )
+
+        self._run_hash_rename(dest_path)
 
         if not self.dry_run:
             self.logger.info("\n[cyan]Analyzing compressed folder...[/cyan]")

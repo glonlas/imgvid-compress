@@ -1,10 +1,10 @@
-"""Image converter for converting images to AVIF format."""
+"""Image converter for converting images to AVIF or JPEG format."""
 
 import os
 import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Optional
+from typing import Any, Dict, Optional
 
 import pillow_heif
 from PIL import Image
@@ -17,7 +17,13 @@ pillow_heif.register_heif_opener()
 
 
 class ImageConverter:
-    """Converts images to AVIF format with quality control."""
+    """Converts images to AVIF or JPEG format with quality control."""
+
+    # Output format name -> (Pillow format, file extension)
+    OUTPUT_FORMATS = {
+        "avif": ("AVIF", ".avif"),
+        "jpg": ("JPEG", ".jpg"),
+    }
 
     _EXIF_DATETIME_ORIGINAL = 36867
     _EXIF_DATETIME_DIGITIZED = 36868
@@ -29,25 +35,40 @@ class ImageConverter:
     _EXIF_OFFSET_DIGITIZED = 36882
     _EXIF_OFFSET_MODIFIED = 36880
 
-    def __init__(self, quality: int = 85):
+    def __init__(self, quality: int = 85, strip_exif: bool = False, output_format: str = "avif"):
         """
         Initialize the image converter.
 
         Args:
-            quality: AVIF quality setting (0-100, default: 85)
+            quality: Image quality setting (0-100, default: 85)
+            strip_exif: If True, do not embed EXIF metadata in the output.
+                The capture date is still preserved via the XMP sidecar and
+                filesystem timestamps.
+            output_format: Output format, 'avif' (default) or 'jpg'
+
+        Raises:
+            ValueError: If output_format is not supported
         """
+        if output_format not in self.OUTPUT_FORMATS:
+            raise ValueError(
+                f"Unsupported image format: {output_format}. "
+                f"Choose from: {', '.join(self.OUTPUT_FORMATS)}"
+            )
         self.quality = max(0, min(100, quality))  # Clamp between 0-100
+        self.strip_exif = strip_exif
+        self.output_format = output_format
+        self.pillow_format, self.extension = self.OUTPUT_FORMATS[output_format]
         self.logger = LoggerConfig.get_logger(__name__)
 
     def convert(self, source_path: Path, dest_path: Path, force: bool = False) -> bool:
         """
-        Convert an image to AVIF format.
+        Convert an image to the configured output format (AVIF or JPEG).
 
         Note: Skip logic is handled by ImageProcessor. This method only converts.
 
         Args:
             source_path: Path to the source image
-            dest_path: Path where the AVIF image should be saved
+            dest_path: Path where the converted image should be saved
             force: Unused, kept for API compatibility
 
         Returns:
@@ -65,6 +86,7 @@ class ImageConverter:
             # Open and convert image
             with Image.open(source_path) as img:
                 exif_bytes = self._extract_exif_bytes(img)
+                icc_profile = img.info.get("icc_profile")
                 extracted_datetime = self._extract_capture_datetime(img)
                 if extracted_datetime is not None:
                     capture_datetime = extracted_datetime
@@ -80,11 +102,8 @@ class ImageConverter:
                 elif img.mode != "RGB":
                     img = img.convert("RGB")
 
-                # Save as AVIF
-                save_kwargs = {"quality": self.quality}
-                if exif_bytes is not None:
-                    save_kwargs["exif"] = exif_bytes
-                img.save(dest_path, "AVIF", **save_kwargs)
+                save_kwargs = self._build_save_kwargs(exif_bytes, icc_profile)
+                img.save(dest_path, self.pillow_format, **save_kwargs)
 
             # Validate the converted file exists and has content
             if not dest_path.exists() or dest_path.stat().st_size == 0:
@@ -113,6 +132,22 @@ class ImageConverter:
                 except OSError:
                     pass
             return False
+
+    def _build_save_kwargs(
+        self, exif_bytes: Optional[bytes], icc_profile: Optional[bytes]
+    ) -> Dict[str, Any]:
+        """Build Pillow save() options for the configured output format."""
+        save_kwargs: Dict[str, Any] = {"quality": self.quality}
+        if not self.strip_exif and exif_bytes is not None:
+            save_kwargs["exif"] = exif_bytes
+        if self.output_format == "jpg":
+            # The AVIF plugin picks up the ICC profile from image info on its own;
+            # the JPEG encoder only embeds it when passed explicitly.
+            save_kwargs["optimize"] = True
+            save_kwargs["progressive"] = True
+            if icc_profile:
+                save_kwargs["icc_profile"] = icc_profile
+        return save_kwargs
 
     @staticmethod
     def _get_xmp_path(dest_path: Path) -> Path:

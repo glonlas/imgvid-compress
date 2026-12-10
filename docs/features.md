@@ -48,12 +48,14 @@ The `Makefile` is the primary interface for install, run, and quality workflows.
 
 - Required folder path.
 - Image quality (`--quality`).
+- Image output format (`--image-format`: `avif` or `jpg`).
 - Video quality (`--video-crf`).
 - Video codec (`--video-codec`: `h265` or `av1`).
 - Video preset (`--video-preset`).
 - Execution flags: `--dry-run`, `--force`, `--verbose`.
 - Mode flags: `--images-only` or `--videos-only` (mutually exclusive).
 - Cleanup flag: `--keep-originals`.
+- Anonymization flags (composable): `--strip-exif`, `--hash-rename`.
 
 ### Validation and safety
 
@@ -62,6 +64,16 @@ The `Makefile` is the primary interface for install, run, and quality workflows.
   - `h265`: `0..51`
   - `av1`: `0..63`
 - Rejects conflicting mode flags by parser design.
+
+### Anonymization
+
+- `--strip-exif`: converters skip embedded EXIF (images) and drop container
+  metadata (videos). The `.xmp` capture-date sidecar and filesystem timestamps are
+  still preserved.
+- `--hash-rename`: after conversion, `HashRenamer` renames each media file and its
+  paired `.xmp` sidecar to a shared random UUID, in place on the output tree.
+  Non-media files keep their names. Both flags compose with each other and with all
+  conversion options.
 
 ### Runtime behavior
 

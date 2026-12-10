@@ -45,7 +45,7 @@ class ImageValidator(BaseValidator):
 
         Args:
             source_path: Source image file path
-            dest_path: Destination AVIF file path
+            dest_path: Destination converted image file path
 
         Returns:
             True if conversion should be skipped, False otherwise
